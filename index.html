@@ -1,0 +1,138 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>標誌幾何建構 Logo Geometry Builder</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:#121218;color:#eee;line-height:1.55}
+header{padding:22px 18px 6px;max-width:1080px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,40px)}h1 span{color:#6ee7c8}.sub{color:#aaa;max-width:780px}
+main{max-width:1080px;margin:auto;padding:14px;display:grid;gap:14px}@media(min-width:840px){main{grid-template-columns:1fr 1fr}}
+.card{background:#1b1b24;border:1px solid #2d2d3c;border-radius:16px;padding:16px}.wide{grid-column:1/-1}
+label{display:flex;justify-content:space-between;font-size:14px;margin:10px 0 4px}input[type=range]{width:100%;accent-color:#6ee7c8}
+select{width:100%;padding:9px;border-radius:9px;background:#111;color:#eee;border:1px solid #444}
+button{background:#23232f;color:#eee;border:1px solid #444;padding:9px 13px;border-radius:10px;font-weight:700;cursor:pointer;margin:6px 4px 0 0}
+button.on{background:#6ee7c8;color:#0b1512;border-color:#6ee7c8}canvas{width:100%;height:auto;background:#0c0c11;border-radius:12px;display:block}
+.mono{font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap}.badge{display:inline-block;background:#12302a;color:#6ee7c8;padding:2px 9px;border-radius:99px;font-size:12px}
+footer{max-width:1080px;margin:auto;padding:10px 18px 34px;color:#888;font-size:13px}textarea{width:100%;background:#111;color:#9fd;border:1px solid #444;border-radius:10px;padding:9px;font-family:ui-monospace,monospace;font-size:11px}
+</style></head><body>
+<header><span class="badge">格線 · 黃金比例 · 布林運算</span><h1>標誌<span>幾何建構</span></h1>
+<p class="sub">Logo Geometry Builder：以格線與黃金比例（φ≈1.618）輔助線建構幾何標誌，兩個基本形狀經聯集／差集／交集／對稱差布林運算合成標誌。運算在 160×160 遮罩格上真實逐格計算面積、形心與邊界框。</p></header>
+<main>
+<section class="card"><h2>🅰️ 形狀 A</h2>
+<select id="shapeA"><option value="circle">圓 Circle</option><option value="rect">矩形 Rect</option>
+<option value="triangle">三角形 Triangle</option><option value="ring">圓環 Ring</option><option value="diamond">菱形 Diamond</option></select>
+<label>中心 X<b id="axv"></b></label><input id="ax" type="range" min="0.1" max="0.9" step="0.01" value="0.42">
+<label>中心 Y<b id="ayv"></b></label><input id="ay" type="range" min="0.1" max="0.9" step="0.01" value="0.5">
+<label>尺寸 size<b id="asv"></b></label><input id="as" type="range" min="0.08" max="0.48" step="0.01" value="0.34">
+<h2>🅱️ 形狀 B</h2>
+<select id="shapeB"><option value="circle">圓 Circle</option><option value="rect" selected>矩形 Rect</option>
+<option value="triangle">三角形 Triangle</option><option value="ring">圓環 Ring</option><option value="diamond">菱形 Diamond</option></select>
+<label>中心 X<b id="bxv"></b></label><input id="bx" type="range" min="0.1" max="0.9" step="0.01" value="0.62">
+<label>中心 Y<b id="byv"></b></label><input id="by" type="range" min="0.1" max="0.9" step="0.01" value="0.5">
+<label>尺寸 size<b id="bsv"></b></label><input id="bs" type="range" min="0.08" max="0.48" step="0.01" value="0.28">
+<label><span>吸附黃金比例輔助線</span><input id="snap" type="checkbox" checked></label>
+<label><span>顯示格線與 φ 輔助線</span><input id="guides" type="checkbox" checked></label></section>
+<section class="card"><h2>⚙️ 布林運算</h2>
+<div id="ops"><button data-op="union" class="on">∪ 聯集</button><button data-op="subtract">− 差集 A−B</button>
+<button data-op="intersect">∩ 交集</button><button data-op="xor">⊕ 對稱差</button></div>
+<canvas id="cv" width="560" height="560" style="margin-top:12px"></canvas>
+<div id="info" class="mono" style="margin-top:10px"></div>
+<button id="golden">尺寸設為 φ 比例（B = A/φ）</button><button id="preset">範例：月牙標誌</button></section>
+<section class="card wide"><h2>⬇️ 匯出 SVG（遮罩逐列合併矩形）</h2>
+<textarea id="svg" rows="6" readonly></textarea>
+<p style="color:#999;font-size:13px">SVG 由遮罩格逐列 run-length 合併產生，可直接複製使用；格解析度 160×160，邊緣為階梯近似，正式標誌請再以向量工具描摹平滑。</p></section>
+</main><footer>非營利教育用途，教學示意工具。布林運算為格點遮罩近似，非精確多邊形裁切；面積以格數換算。</footer>
+<script>
+"use strict";
+var PHI=(1+Math.sqrt(5))/2, GRID=160;
+function shapeContains(shape,x,y,cx,cy,size){
+ var dx=x-cx,dy=y-cy;
+ if(shape==="circle")return dx*dx+dy*dy<=size*size;
+ if(shape==="ring"){var d=Math.hypot(dx,dy);return d<=size&&d>=size*0.62;}
+ if(shape==="rect")return Math.abs(dx)<=size&&Math.abs(dy)<=size*0.78;
+ if(shape==="diamond")return Math.abs(dx)+Math.abs(dy)<=size*1.25;
+ if(shape==="triangle"){ /* apex up, base at cy+size*0.8 */
+   if(dy>size*0.8||dy<-size)return false;
+   var t=(dy+size)/(size*1.8); return Math.abs(dx)<=size*t;}
+ return false;}
+function shapeMask(shape,cx,cy,size,n){n=n||GRID;var m=new Uint8Array(n*n);
+ for(var j=0;j<n;j++)for(var i=0;i<n;i++){
+  var x=(i+0.5)/n,y=(j+0.5)/n;
+  if(shapeContains(shape,x,y,cx,cy,size))m[j*n+i]=1;}
+ return m;}
+function booleanOp(a,b,op){var out=new Uint8Array(a.length);
+ for(var i=0;i<a.length;i++){var x=a[i],y=b[i];
+  out[i]=op==="union"?(x||y?1:0):op==="intersect"?(x&&y?1:0):
+         op==="subtract"?(x&&!y?1:0):op==="xor"?(x^y):0;}
+ return out;}
+function maskArea(m){var s=0;for(var i=0;i<m.length;i++)s+=m[i];return s;}
+function maskAreaFraction(m){return maskArea(m)/m.length;}
+function centroid(m,n){n=n||Math.round(Math.sqrt(m.length));var sx=0,sy=0,c=0;
+ for(var j=0;j<n;j++)for(var i=0;i<n;i++)if(m[j*n+i]){sx+=i+0.5;sy+=j+0.5;c++;}
+ return c?{x:sx/c/n,y:sy/c/n,count:c}:{x:0.5,y:0.5,count:0};}
+function bbox(m,n){n=n||Math.round(Math.sqrt(m.length));
+ var minx=n,miny=n,maxx=-1,maxy=-1;
+ for(var j=0;j<n;j++)for(var i=0;i<n;i++)if(m[j*n+i]){
+  if(i<minx)minx=i;if(i>maxx)maxx=i;if(j<miny)miny=j;if(j>maxy)maxy=j;}
+ if(maxx<0)return null;
+ return{minX:minx/n,minY:miny/n,maxX:(maxx+1)/n,maxY:(maxy+1)/n,
+        width:(maxx-minx+1)/n,height:(maxy-miny+1)/n};}
+function goldenGuides(){var a=1/PHI;return{phi:PHI,lines:[1-a,a],circles:[a,a/PHI,a/(PHI*PHI)]};}
+function snapToGuides(v){var g=goldenGuides(),cands=[0.5].concat(g.lines),best=v,bd=0.03;
+ cands.forEach(function(c){if(Math.abs(v-c)<bd){bd=Math.abs(v-c);best=c;}});return best;}
+function maskToSvg(m,n){n=n||GRID;var rects=[];
+ for(var j=0;j<n;j++){var i=0;while(i<n){if(!m[j*n+i]){i++;continue;}
+   var start=i;while(i<n&&m[j*n+i])i++;
+   rects.push('<rect x="'+start+'" y="'+j+'" width="'+(i-start)+'" height="1"/>');}}
+ return '<svg viewBox="0 0 '+n+' '+n+'"><g fill="#6ee7c8">'+
+  rects.join("")+"</g></svg>";}
+var state={shapeA:"circle",ax:0.42,ay:0.5,as:0.34,shapeB:"rect",bx:0.62,by:0.5,bs:0.28,op:"union",snap:true,guides:true};
+function $(id){return document.getElementById(id);}
+function compute(){var a=shapeMask(state.shapeA,state.ax,state.ay,state.as);
+ var b=shapeMask(state.shapeB,state.bx,state.by,state.bs);
+ var r=booleanOp(a,b,state.op);return{a:a,b:b,result:r};}
+function draw(res){var cv=$("cv");if(!cv||!cv.getContext)return;var ctx=cv.getContext("2d");if(!ctx)return;
+ var W=cv.width,cell=W/GRID;ctx.clearRect(0,0,W,W);
+ for(var j=0;j<GRID;j++)for(var i=0;i<GRID;i++){var idx=j*GRID+i;
+  if(res.result[idx]){ctx.fillStyle="#6ee7c8";ctx.fillRect(i*cell,j*cell,cell+0.6,cell+0.6);}
+  else if(res.a[idx]||res.b[idx]){ctx.fillStyle="rgba(255,255,255,0.10)";ctx.fillRect(i*cell,j*cell,cell+0.6,cell+0.6);}}
+ if(state.guides){ctx.strokeStyle="rgba(255,255,255,0.08)";ctx.lineWidth=1;
+  for(var k=1;k<8;k++){ctx.beginPath();ctx.moveTo(W*k/8,0);ctx.lineTo(W*k/8,W);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(0,W*k/8);ctx.lineTo(W,W*k/8);ctx.stroke();}
+  var g=goldenGuides();ctx.strokeStyle="rgba(255,196,86,0.75)";ctx.setLineDash([6,5]);
+  g.lines.forEach(function(v){ctx.beginPath();ctx.moveTo(W*v,0);ctx.lineTo(W*v,W);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(0,W*v);ctx.lineTo(W,W*v);ctx.stroke();});
+  ctx.beginPath();ctx.arc(W/2,W/2,W*g.circles[0]/2,0,7);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle="#ffc456";ctx.font="14px sans-serif";ctx.fillText("φ",W*g.lines[1]+5,18);}}
+function render(){
+ state.shapeA=$("shapeA").value;state.shapeB=$("shapeB").value;
+ state.snap=$("snap").checked;state.guides=$("guides").checked;
+ ["ax","ay","as","bx","by","bs"].forEach(function(id){
+  var v=parseFloat($(id).value);
+  if(state.snap&&(id==="ax"||id==="ay"||id==="bx"||id==="by"))v=snapToGuides(v);
+  state[id]=v;$(id+"v").textContent=v.toFixed(3);});
+ var res=compute(),cen=centroid(res.result),bb=bbox(res.result);
+ $("info").textContent=
+  "面積（格） A="+maskArea(res.a)+"  B="+maskArea(res.b)+"  結果="+maskArea(res.result)+
+  "（佔畫布 "+(maskAreaFraction(res.result)*100).toFixed(2)+"%）\n"+
+  "形心 centroid = ("+cen.x.toFixed(3)+", "+cen.y.toFixed(3)+")\n"+
+  (bb?"邊界框 bbox = x["+bb.minX.toFixed(3)+"–"+bb.maxX.toFixed(3)+"] y["+bb.minY.toFixed(3)+"–"+
+      bb.maxY.toFixed(3)+"] 寬高比="+(bb.width/bb.height).toFixed(3):"邊界框：空形狀")+
+  "\nφ = "+PHI.toFixed(6)+"，輔助線位置 = "+goldenGuides().lines.map(function(v){return v.toFixed(3);}).join(", ");
+ draw(res);$("svg").value=maskToSvg(res.result);}
+["shapeA","shapeB","ax","ay","as","bx","by","bs","snap","guides"].forEach(function(id){
+ $(id).addEventListener("input",render);$(id).addEventListener("change",render);});
+Array.prototype.forEach.call(document.querySelectorAll("#ops button"),function(btn){
+ btn.addEventListener("click",function(){state.op=btn.getAttribute("data-op");
+  Array.prototype.forEach.call(document.querySelectorAll("#ops button"),function(x){x.classList.remove("on");});
+  btn.classList.add("on");render();});});
+$("golden").addEventListener("click",function(){$("bs").value=(state.as/PHI).toFixed(3);render();});
+$("preset").addEventListener("click",function(){
+ $("shapeA").value="circle";$("shapeB").value="circle";
+ $("ax").value=0.46;$("ay").value=0.5;$("as").value=0.36;
+ $("bx").value=0.62;$("by").value=0.42;$("bs").value=0.30;
+ state.op="subtract";
+ Array.prototype.forEach.call(document.querySelectorAll("#ops button"),function(x){
+  x.classList.toggle("on",x.getAttribute("data-op")==="subtract");});
+ render();});
+render();
+window.__app={PHI:PHI,GRID:GRID,shapeContains:shapeContains,shapeMask:shapeMask,booleanOp:booleanOp,
+ maskArea:maskArea,maskAreaFraction:maskAreaFraction,centroid:centroid,bbox:bbox,
+ goldenGuides:goldenGuides,snapToGuides:snapToGuides,maskToSvg:maskToSvg,compute:compute,state:state,render:render};
+</script></body></html>
